@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ASCII.CAM — Terminal Access</title>
+  <meta name="description" content="Gain access to the ASCII.CAM visual terminal interface. Verification required.">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2280%22>🖥️</text></svg>">
+  
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:ital,wght@0,400;0,700;1,400;1,700&family=Special+Elite&display=swap" rel="stylesheet">
+  
+  <style>
+    /* Global Styles */
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      cursor: crosshair !important;
+    }
+
+    html, body {
+      background-color: #0a0a0a;
+      color: #f0f0f0;
+      font-family: 'Courier Prime', monospace;
+      height: 100vh;
+      overflow: hidden;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+
+    /* CRT Scanlines Overlay */
+    .scanlines {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      background: repeating-linear-gradient(
+        to bottom,
+        rgba(240, 240, 240, 0.04) 0px,
+        rgba(240, 240, 240, 0.04) 1px,
+        transparent 1px,
+        transparent 4px
+      );
+      pointer-events: none;
+      z-index: 9999;
+    }
+
+    /* SVG Noise / Film Grain Overlay */
+    .grain {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      pointer-events: none;
+      z-index: 9998;
+      opacity: 0.03;
+      background: transparent;
+      filter: url(#noiseFilter);
+    }
+
+    /* Fake Terminal Window */
+    .terminal-container {
+      width: 720px;
+      max-width: 95vw;
+      height: 480px;
+      background-color: #111111;
+      border: 1px solid #333333;
+      border-radius: 12px;
+      box-shadow: 0 30px 60px rgba(0,0,0,0.8);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      position: relative;
+      z-index: 10;
+    }
+
+    /* Title bar */
+    .title-bar {
+      background-color: #1a1a1a;
+      height: 40px;
+      border-bottom: 1px solid #2a2a2a;
+      display: grid;
+      grid-template-columns: auto 1fr;
+      align-items: center;
+      padding: 0 16px;
+    }
+
+    .window-controls {
+      display: flex;
+      gap: 8px;
+    }
+
+    .dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 10px;
+      font-weight: bold;
+      color: transparent;
+      user-select: none;
+      transition: color 0.1s ease;
+      cursor: pointer !important;
+      line-height: 1;
+    }
+
+    .dot.red { background-color: #ff5f57; }
+    .dot.yellow { background-color: #febc2e; }
+    .dot.green { background-color: #28c840; }
+
+    .window-controls:hover .dot {
+      color: rgba(0, 0, 0, 0.7);
+    }
+
+    .title-text {
+      font-size: 0.8rem;
+      color: #666;
+      text-align: center;
+      letter-spacing: 2px;
+      padding-right: 48px; /* Offset window controls for centering */
+    }
+
+    /* Terminal Console Screen */
+    .console-screen {
+      flex: 1;
+      padding: 24px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: 14px;
+      line-height: 1.6;
+      color: #f0f0f0;
+    }
+
+    /* Blinking green block cursor */
+    .cursor-block {
+      background-color: #39ff14;
+      color: #39ff14;
+      display: inline-block;
+      width: 8px;
+      height: 15px;
+      vertical-align: middle;
+      margin-left: 2px;
+      animation: blink 0.8s step-end infinite;
+    }
+
+    @keyframes blink {
+      from, to { opacity: 1; }
+      50% { opacity: 0; }
+    }
+
+    .terminal-row {
+      min-height: 22px;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+
+    .output-pre {
+      font-family: inherit;
+      color: #aaa;
+      margin-left: 12px;
+      margin-bottom: 8px;
+    }
+
+    /* Invisible Text Input */
+    #hidden-input {
+      position: absolute;
+      width: 0;
+      height: 0;
+      opacity: 0;
+      border: none;
+      outline: none;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Overlays -->
+  <div class="scanlines"></div>
+  <div class="grain"></div>
+
+  <!-- Noise Filter Definition -->
+  <svg style="display: none;">
+    <filter id="noiseFilter">
+      <feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="3" stitchTiles="stitch" />
+      <feColorMatrix type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 0.03 0" />
+    </filter>
+  </svg>
+
+  <!-- Terminal window UI -->
+  <div class="terminal-container" onclick="focusInput()">
+    <div class="title-bar">
+      <div class="window-controls">
+        <span class="dot red" onclick="window.location.href='index.html'">×</span>
+        <span class="dot yellow">−</span>
+        <span class="dot green">+</span>
+      </div>
+      <div class="title-text">ASCII.CAM — TERMINAL ACCESS</div>
+    </div>
+    
+    <div class="console-screen" id="console">
+      <!-- Row insertions happen here dynamically -->
+    </div>
+  </div>
+
+  <!-- Capture user keyboard input -->
+  <input type="text" id="hidden-input" autocomplete="off" autofocus>
+
+  <script>
+    const consoleScreen = document.getElementById('console');
+    const hiddenInput = document.getElementById('hidden-input');
+
+    let inputEnabled = false;
+    let currentInputRow = null;
+    let currentSpanInputText = null;
+    let currentCursor = null;
+
+    // Command line memory / history
+    const bootLines = [
+      "ASCII.CAM v1.0 — TERMINAL EDITION",
+      "initializing system...",
+      "loading camera modules........... OK",
+      "calibrating character sets........ OK",
+      "checking permissions.............. OK",
+      "--------------------------------------",
+      "SYSTEM READY.",
+      "--------------------------------------",
+      "login required. type 'help' for commands."
+    ];
+
+    // Keystroke sound using browser's AudioContext
+    function playClick() {
+      try {
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(600 + Math.random() * 200, audioCtx.currentTime);
+        
+        gain.gain.setValueAtTime(0.01, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.04);
+        
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.04);
+      } catch (e) {
+        // Audio support not granted or error ignored
+      }
+    }
+
+    // Force focus the input element
+    function focusInput() {
+      hiddenInput.focus();
+    }
+
+    // Auto focus on document load
+    window.addEventListener('DOMContentLoaded', () => {
+      focusInput();
+      playBootSequence(0);
+    });
+
+    // Refocus on window load
+    window.addEventListener('load', () => {
+      focusInput();
+    });
+
+    // Re-focus on document clicks
+    document.addEventListener('click', focusInput);
+
+    // Dynamic typewriter printer row
+    function createRow(text, className = "") {
+      const row = document.createElement('div');
+      row.className = "terminal-row " + className;
+      consoleScreen.appendChild(row);
+      return row;
+    }
+
+    // Play initial terminal loading sequence line-by-line
+    function playBootSequence(index) {
+      if (index >= bootLines.length) {
+        // Complete loading. Prompt for user login command.
+        setTimeout(showPrompt, 500);
+        return;
+      }
+
+      const lineText = bootLines[index];
+      const row = createRow("");
+      let charIndex = 0;
+
+      function typeChar() {
+        if (charIndex < lineText.length) {
+          row.textContent += lineText.charAt(charIndex);
+          charIndex++;
+          // Sound skipped for automatic boot sequence to avoid browser AudioContext console warning
+          setTimeout(typeChar, 30 + Math.random() * 20);
+        } else {
+          consoleScreen.scrollTop = consoleScreen.scrollHeight;
+          setTimeout(() => playBootSequence(index + 1), 200);
+        }
+      }
+
+      setTimeout(typeChar, 100);
+    }
+
+    // Displays the standard CLI prompt
+    function showPrompt() {
+      currentInputRow = createRow("> ");
+      currentInputRow.style.color = "#39ff14"; // terminal neon green label
+      
+      currentSpanInputText = document.createElement('span');
+      currentSpanInputText.style.color = "#f0f0f0";
+      currentInputRow.appendChild(currentSpanInputText);
+
+      currentCursor = document.createElement('span');
+      currentCursor.className = "cursor-block";
+      currentInputRow.appendChild(currentCursor);
+
+      hiddenInput.value = "";
+      inputEnabled = true;
+      consoleScreen.scrollTop = consoleScreen.scrollHeight;
+      focusInput();
+    }
+
+    // Track input typing
+    hiddenInput.addEventListener('input', (e) => {
+      if (!inputEnabled) {
+        hiddenInput.value = "";
+        return;
+      }
+      currentSpanInputText.textContent = e.target.value;
+      playClick();
+      consoleScreen.scrollTop = consoleScreen.scrollHeight;
+    });
+
+    // Listen for enter command key down
+    hiddenInput.addEventListener('keydown', (e) => {
+      if (!inputEnabled) return;
+
+      if (e.key === 'Enter') {
+        const cmd = hiddenInput.value.trim().toLowerCase();
+        
+        // Remove current active cursor
+        if (currentCursor) {
+          currentCursor.remove();
+          currentCursor = null;
+        }
+
+        inputEnabled = false;
+        processCommand(cmd);
+      }
+    });
+
+    // Simple Command handler logic
+    function processCommand(cmd) {
+      if (cmd === 'clear') {
+        consoleScreen.innerHTML = '';
+        setTimeout(showPrompt, 100);
+        return;
+      }
+
+      const responseRows = [];
+
+      if (cmd === 'help') {
+        responseRows.push(
+          "available commands:",
+          "  help      — show this message",
+          "  whoami    — identify yourself",
+          "  launch    — launch ASCII.CAM",
+          "  gallery   — view saved portraits",
+          "  clear     — clear terminal"
+        );
+      } else if (cmd === 'whoami') {
+        responseRows.push(
+          "> identifying user...",
+          "> scanning...",
+          "> USER DETECTED: HUMAN",
+          "> welcome to the pixel dimension."
+        );
+      } else if (cmd === 'launch') {
+        responseRows.push(
+          "> launching ASCII.CAM...",
+          "> loading camera interface...",
+          "> ACCESS GRANTED."
+        );
+      } else if (cmd === 'gallery') {
+        responseRows.push(
+          "> opening gallery...",
+          "> loading portraits..."
+        );
+      } else {
+        responseRows.push(
+          `> command not recognized: '${cmd}'`,
+          "> type 'help' for available commands."
+        );
+      }
+
+      printOutputRows(responseRows, 0, cmd);
+    }
+
+    // Sequence printer for command outputs
+    function printOutputRows(rowsArray, index, cmd) {
+      if (index >= rowsArray.length) {
+        if (cmd === 'launch') {
+          // Trigger redirect
+          setTimeout(() => {
+            window.location.href = "camera.html";
+          }, 1500);
+        } else if (cmd === 'gallery') {
+          // Trigger gallery redirect
+          setTimeout(() => {
+            window.location.href = "gallery.html";
+          }, 1500);
+        } else {
+          // Re-enable CLI input prompt
+          setTimeout(showPrompt, 200);
+        }
+        return;
+      }
+
+      const lineText = rowsArray[index];
+      const isListItem = lineText.startsWith("  ");
+      const row = createRow("", isListItem ? "output-pre" : "");
+      let charIndex = 0;
+
+      function typeChar() {
+        if (charIndex < lineText.length) {
+          row.textContent += lineText.charAt(charIndex);
+          charIndex++;
+          // Sound skipped for automatic response output to avoid browser AudioContext console warning
+          setTimeout(typeChar, 15 + Math.random() * 15);
+        } else {
+          consoleScreen.scrollTop = consoleScreen.scrollHeight;
+          setTimeout(() => printOutputRows(rowsArray, index + 1, cmd), 100);
+        }
+      }
+
+      setTimeout(typeChar, 50);
+    }
+  </script>
+</body>
+</html>

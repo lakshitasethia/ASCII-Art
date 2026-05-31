@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ASCII.CAM — Live Webcam to ASCII Converter</title>
+  <meta name="description"
+    content="Convert your live webcam feed into beautiful terminal-style ASCII art. Simple controls for brightness, contrast, and character density.">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2280%22>🖥️</text></svg>">
+
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=Courier+Prime:ital,wght@0,400;0,700;1,400;1,700&family=Special+Elite&display=swap"
+    rel="stylesheet">
+
+  <style>
+    /* Global Styles */
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      cursor: crosshair !important;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      background-color: #0a0a0a;
+      color: #f0f0f0;
+      font-family: 'Courier Prime', monospace;
+      overflow-x: hidden;
+    }
+
+    body {
+      position: relative;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* Selection Color */
+    ::selection {
+      background-color: #39ff14;
+      color: #0a0a0a;
+    }
+
+    /* Scrollbar */
+    ::-webkit-scrollbar {
+      width: 8px;
+    }
+
+    ::-webkit-scrollbar-track {
+      background: #0a0a0a;
+    }
+
+    ::-webkit-scrollbar-thumb {
+      background: #333;
+      border: 2px solid #0a0a0a;
+    }
+
+    ::-webkit-scrollbar-thumb:hover {
+      background: #f0f0f0;
+    }
+
+    /* CRT Scanlines Overlay */
+    .scanlines {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      background: repeating-linear-gradient(to bottom,
+          rgba(240, 240, 240, 0.04) 0px,
+          rgba(240, 240, 240, 0.04) 1px,
+          transparent 1px,
+          transparent 4px);
+      pointer-events: none;
+      z-index: 9999;
+    }
+
+    /* SVG Noise / Film Grain Overlay */
+    .grain {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      pointer-events: none;
+      z-index: 9998;
+      opacity: 0.03;
+      background: transparent;
+      filter: url(#noiseFilter);
+    }
+
+    /* Common Text Styles */
+    h1,
+    h2,
+    h3,
+    .special-font {
+      font-family: 'Special Elite', serif;
+    }
+
+    .muted-text {
+      color: #666666;
+    }
+
+    /* Accent color only for cursor */
+    .cursor {
+      color: #39ff14;
+      display: inline-block;
+      margin-left: 2px;
+      animation: blink 0.8s step-end infinite;
+    }
+
+    @keyframes blink {
+
+      from,
+      to {
+        opacity: 1;
+      }
+
+      50% {
+        opacity: 0;
+      }
+    }
+
+    /* Buttons */
+    .btn-terminal {
+      display: inline-block;
+      font-family: 'Courier Prime', monospace;
+      font-size: 1rem;
+      font-weight: 700;
+      color: #f0f0f0;
+      background-color: transparent;
+      border: 1px solid #f0f0f0;
+      padding: 12px 24px;
+      text-decoration: none;
+      letter-spacing: 2px;
+      transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .btn-terminal:hover {
+      box-shadow: 0 0 15px rgba(240, 240, 240, 0.4), inset 0 0 5px rgba(240, 240, 240, 0.2);
+      text-shadow: 0 0 5px rgba(240, 240, 240, 0.5);
+      background-color: rgba(240, 240, 240, 0.05);
+    }
+
+    /* Matrix canvas background */
+    #matrix-canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      pointer-events: none;
+    }
+
+    /* Scroll Reveal System */
+    .reveal {
+      opacity: 0;
+      transform: translateY(40px);
+      transition: opacity 1.2s cubic-bezier(0.16, 1, 0.3, 1), transform 1.2s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .reveal.active {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* SECTION 1 - Hero */
+    .hero-section {
+      position: relative;
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      text-align: center;
+      padding: 20px;
+      overflow: hidden;
+    }
+
+    .hero-content {
+      position: relative;
+      z-index: 2;
+      max-width: 800px;
+      width: 100%;
+    }
+
+    .hero-label {
+      font-size: 0.85rem;
+      letter-spacing: 4px;
+      margin-bottom: 24px;
+    }
+
+    .hero-title {
+      font-size: clamp(3rem, 10vw, 5.5rem);
+      color: #f0f0f0;
+      margin-bottom: 20px;
+      height: clamp(3rem, 10vw, 5.5rem);
+      /* Prevents layout shifting during typing */
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+
+    .hero-sub1 {
+      font-size: clamp(1rem, 3vw, 1.5rem);
+      margin-bottom: 12px;
+      min-height: 1.8rem;
+    }
+
+    .hero-sub2 {
+      font-size: clamp(0.9rem, 2.5vw, 1.2rem);
+      color: #666666;
+      margin-bottom: 40px;
+      min-height: 1.5rem;
+    }
+
+    .hero-cta {
+      opacity: 0;
+      transform: translateY(10px);
+      transition: opacity 0.8s ease, transform 0.8s ease;
+    }
+
+    .hero-cta.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* SECTION 2 - Fake Terminal Preview */
+    .preview-section {
+      padding: 100px 20px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background-color: #0c0c0c;
+      position: relative;
+      z-index: 2;
+    }
+
+    .terminal-window {
+      width: 100%;
+      max-width: 600px;
+      background-color: #111111;
+      border: 1px solid #333333;
+      border-radius: 4px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+      margin-bottom: 20px;
+      overflow: hidden;
+    }
+
+    .terminal-header {
+      background-color: #1a1a1a;
+      border-bottom: 1px solid #333333;
+      padding: 10px 16px;
+      display: grid;
+      grid-template-columns: auto 1fr;
+      align-items: center;
+    }
+
+    .terminal-dots {
+      display: flex;
+      gap: 6px;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+    }
+
+    .dot.red {
+      background-color: #ff5f56;
+    }
+
+    .dot.yellow {
+      background-color: #ffbd2e;
+    }
+
+    .dot.green {
+      background-color: #27c93f;
+    }
+
+    .terminal-title {
+      font-size: 0.75rem;
+      text-align: center;
+      color: #666666;
+      letter-spacing: 2px;
+      padding-right: 28px;
+      /* Offset the dots for centered alignment */
+    }
+
+    .terminal-body {
+      padding: 24px;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      overflow-x: auto;
+    }
+
+    .ascii-art {
+      font-family: monospace;
+      font-size: 8px;
+      line-height: 1.1;
+      letter-spacing: 1px;
+      color: #f0f0f0;
+      white-space: pre;
+      text-shadow: 0 0 2px rgba(240, 240, 240, 0.3);
+    }
+
+    .preview-caption {
+      font-size: 0.8rem;
+      letter-spacing: 1px;
+    }
+
+    /* SECTION 3 - How It Works */
+    .how-section {
+      padding: 100px 20px;
+      max-width: 1000px;
+      margin: 0 auto;
+      text-align: center;
+      position: relative;
+      z-index: 2;
+    }
+
+    .section-title {
+      font-size: 2rem;
+      letter-spacing: 4px;
+      margin-bottom: 60px;
+      color: #f0f0f0;
+    }
+
+    .steps-container {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 30px;
+      margin-top: 40px;
+    }
+
+    .step-box {
+      border: 1px solid #333333;
+      padding: 40px 30px;
+      background-color: rgba(17, 17, 17, 0.5);
+      transition: border-color 0.4s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+      text-align: left;
+    }
+
+    .step-box:hover {
+      border-color: #666666;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+    }
+
+    .step-number {
+      font-size: 3rem;
+      color: #444444;
+      margin-bottom: 20px;
+      line-height: 1;
+    }
+
+    .step-label {
+      font-size: 1.1rem;
+      font-weight: 700;
+      color: #f0f0f0;
+      margin-bottom: 12px;
+      letter-spacing: 1px;
+    }
+
+    .step-desc {
+      font-size: 0.9rem;
+      color: #666666;
+      line-height: 1.6;
+    }
+
+    /* SECTION 4 - Footer CTA */
+    .footer-cta-section {
+      padding: 120px 20px 80px 20px;
+      text-align: center;
+      background-color: #070707;
+      position: relative;
+      z-index: 2;
+      border-top: 1px solid #111111;
+    }
+
+    .cta-heading {
+      font-size: clamp(2rem, 6vw, 3.5rem);
+      margin-bottom: 20px;
+      letter-spacing: 4px;
+      min-height: 4rem;
+    }
+
+    .cta-subtext {
+      font-size: 1.1rem;
+      color: #666666;
+      margin-bottom: 40px;
+      letter-spacing: 1px;
+    }
+
+    .footer-text {
+      margin-top: 100px;
+      font-size: 0.75rem;
+      letter-spacing: 2px;
+      color: #444444;
+    }
+
+    /* Mobile Responsive Optimizations */
+    @media (max-width: 768px) {
+      .steps-container {
+        grid-template-columns: 1fr;
+        gap: 20px;
+      }
+
+      .step-box {
+        padding: 30px 20px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+
+  <!-- Overlays -->
+  <div class="scanlines"></div>
+  <div class="grain"></div>
+
+  <!-- Noise Filter Definition -->
+  <svg style="display: none;">
+    <filter id="noiseFilter">
+      <feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="3" stitchTiles="stitch" />
+      <feColorMatrix type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 0.03 0" />
+    </filter>
+  </svg>
+
+  <!-- SECTION 1 — Hero -->
+  <section class="hero-section">
+    <canvas id="matrix-canvas"></canvas>
+    <div class="hero-content">
+      <div class="hero-label class-reveal muted-text">[ LEXI'S EDITION ]</div>
+      <h1 class="hero-title" id="title-text"></h1>
+      <div class="hero-sub1" id="sub1-text"></div>
+      <div class="hero-sub2" id="sub2-text"></div>
+      <div class="hero-cta" id="cta-container">
+        <a href="terminal.html" class="btn-terminal">[ LAUNCH TERMINAL ]</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 2 — Fake Terminal Preview -->
+  <section class="preview-section reveal">
+    <div class="terminal-window">
+      <div class="terminal-header">
+        <div class="terminal-dots">
+          <span class="dot red"></span>
+          <span class="dot yellow"></span>
+          <span class="dot green"></span>
+        </div>
+        <div class="terminal-title">ASCII.CAM — LIVE FEED</div>
+      </div>
+      <div class="terminal-body">
+        <pre class="ascii-art">
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@#################@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@###########################@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@###############################@@@@@@@@@@@@@@
+@@@@@@@@@@@@@###################################@@@@@@@@@@@@
+@@@@@@@@@@@#######################################@@@@@@@@@@
+@@@@@@@@@@#########################################@@@@@@@@@
+@@@@@@@@@###########################################@@@@@@@@
+@@@@@@@@########%%%%%###########%%%%%###############@@@@@@@@
+@@@@@@@@#######%%%%%%%#########%%%%%%%##############@@@@@@@@
+@@@@@@@#######%%#####%%#######%%#####%%##############@@@@@@@
+@@@@@@@#######%#######%#######%#######%##############@@@@@@@
+@@@@@@@#######%..###..%#######%..###..%##############@@@@@@@
+@@@@@@@@######%%.###.%%#######%%.###.%%#############@@@@@@@@
+@@@@@@@@@######%%%%%%%#########%%%%%%%#############@@@@@@@@@
+@@@@@@@@@@######%%%%%###########%%%%%#############@@@@@@@@@@
+@@@@@@@@@@@######################################@@@@@@@@@@@
+@@@@@@@@@@@@####################################@@@@@@@@@@@@
+@@@@@@@@@@@@@##################################@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@#####..##############..########@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@####...############...#######@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@###....##########....######@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@##.....########.....#####@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@#.................####@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@..............#####@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@@..........#######@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@</pre>
+      </div>
+    </div>
+    <div class="preview-caption muted-text">// this is what you'll look like :p</div>
+  </section>
+
+  <!-- SECTION 3 — How It Works -->
+  <section class="how-section reveal">
+    <h2 class="section-title">HOW IT WORKS</h2>
+    <div class="steps-container">
+      <!-- Step 1 -->
+      <div class="step-box">
+        <div class="step-number">01</div>
+        <div class="step-label">OPEN TERMINAL</div>
+        <div class="step-desc">launch the app and allow camera access</div>
+      </div>
+      <!-- Step 2 -->
+      <div class="step-box">
+        <div class="step-number">02</div>
+        <div class="step-label">TUNE THE SIGNAL</div>
+        <div class="step-desc">adjust brightness, contrast, character density</div>
+      </div>
+      <!-- Step 3 -->
+      <div class="step-box">
+        <div class="step-number">03</div>
+        <div class="step-label">CAPTURE</div>
+        <div class="step-desc">freeze your ASCII portrait and download it</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 4 — Footer CTA -->
+  <section class="footer-cta-section reveal">
+    <h2 class="cta-heading" id="scroll-type-title"></h2>
+    <div class="cta-subtext">no filters. no colors. just characters.</div>
+    <div style="margin-top: 40px;">
+      <a href="terminal.html" class="btn-terminal">[ LAUNCH TERMINAL ]</a>
+    </div>
+    <div class="footer-text">
+      © 2026 ASCII.CAM
+    </div>
+  </section>
+
+  <script>
+    // JS Matrix Falling Characters Background
+    const canvas = document.getElementById('matrix-canvas');
+    const ctx = canvas.getContext('2d');
+
+    function resizeCanvas() {
+      canvas.width = canvas.parentElement.clientWidth;
+      canvas.height = canvas.parentElement.clientHeight;
+    }
+    resizeCanvas();
+    window.addEventListener('resize', resizeCanvas);
+
+    const chars = ['@', '#', '%', '&', '*', '$', '!', '?'];
+    const fontSize = 16;
+    let columns = Math.floor(canvas.width / fontSize);
+    let drops = Array(columns).fill(1);
+
+    // Reinitialize drops on resize to fit new width
+    window.addEventListener('resize', () => {
+      columns = Math.floor(canvas.width / fontSize);
+      drops = Array(columns).fill(1);
+    });
+
+    function drawMatrix() {
+      ctx.fillStyle = 'rgba(10, 10, 10, 0.1)';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      ctx.fillStyle = '#1a1a1a';
+      ctx.font = `bold ${fontSize}px Courier Prime, monospace`;
+
+      for (let i = 0; i < drops.length; i++) {
+        const text = chars[Math.floor(Math.random() * chars.length)];
+        const x = i * fontSize;
+        const y = drops[i] * fontSize;
+
+        ctx.fillText(text, x, y);
+
+        if (y > canvas.height && Math.random() > 0.975) {
+          drops[i] = 0;
+        }
+        drops[i]++;
+      }
+    }
+    setInterval(drawMatrix, 50);
+
+    // Typewriter effect system
+    const config = [
+      { id: 'title-text', text: 'ASCII.CAM', speed: 150 },
+      { id: 'sub1-text', text: 'your face. in characters.', speed: 60 },
+      { id: 'sub2-text', text: 'open camera. see yourself differently.', speed: 60 }
+    ];
+
+    let currentCursor = null;
+
+    function createCursor() {
+      const cursor = document.createElement('span');
+      cursor.className = 'cursor';
+      cursor.textContent = '_';
+      return cursor;
+    }
+
+    function typeLine(index) {
+      if (index >= config.length) {
+        // Complete! Fade in CTA button
+        document.getElementById('cta-container').classList.add('visible');
+        return;
+      }
+
+      const item = config[index];
+      const el = document.getElementById(item.id);
+      let charIndex = 0;
+
+      if (currentCursor) {
+        currentCursor.remove();
+      }
+      currentCursor = createCursor();
+      el.appendChild(currentCursor);
+
+      function typeChar() {
+        if (charIndex < item.text.length) {
+          // Insert character before cursor
+          const charNode = document.createTextNode(item.text.charAt(charIndex));
+          el.insertBefore(charNode, currentCursor);
+          charIndex++;
+          setTimeout(typeChar, item.speed);
+        } else {
+          // Finished this line. Wait 500ms before starting next line.
+          setTimeout(() => {
+            typeLine(index + 1);
+          }, 500);
+        }
+      }
+
+      setTimeout(typeChar, 300);
+    }
+
+    // Start typewriter typing when page loads
+    window.addEventListener('DOMContentLoaded', () => {
+      typeLine(0);
+    });
+
+    // Scroll Reveal System
+    const reveals = document.querySelectorAll('.reveal');
+    const revealObserver = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('active');
+        }
+      });
+    }, {
+      threshold: 0.1,
+      rootMargin: "0px 0px -50px 0px"
+    });
+
+    reveals.forEach(el => revealObserver.observe(el));
+
+    // Scroll-triggered typewriter for Section 4 Footer CTA
+    const footerTitleText = 'ARE YOU READY?';
+    const footerTitleEl = document.getElementById('scroll-type-title');
+    let footerTyped = false;
+
+    const footerObserver = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting && !footerTyped) {
+          footerTyped = true;
+          typeFooterHeading();
+        }
+      });
+    }, { threshold: 0.5 });
+
+    footerObserver.observe(document.querySelector('.footer-cta-section'));
+
+    function typeFooterHeading() {
+      let charIndex = 0;
+      const cursor = createCursor();
+      footerTitleEl.appendChild(cursor);
+
+      function typeChar() {
+        if (charIndex < footerTitleText.length) {
+          const charNode = document.createTextNode(footerTitleText.charAt(charIndex));
+          footerTitleEl.insertBefore(charNode, cursor);
+          charIndex++;
+          setTimeout(typeChar, 120);
+        }
+      }
+      setTimeout(typeChar, 200);
+    }
+  </script>
+</body>
+
+</html>

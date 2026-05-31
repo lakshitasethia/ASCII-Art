@@ -1,0 +1,873 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ASCII.CAM — Live Terminal feed</title>
+  <meta name="description" content="A live webcam to ASCII art converter featuring real-time image processing, custom density and character settings, and PNG capture.">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2280%22>🖥️</text></svg>">
+  
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:ital,wght@0,400;0,700;1,400;1,700&family=Special+Elite&display=swap" rel="stylesheet">
+  
+  <style>
+    /* Global Styles */
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      cursor: crosshair !important;
+    }
+
+    html {
+      background-color: #0a0a0a;
+      color: #f0f0f0;
+      font-family: 'Courier Prime', monospace;
+      overflow: hidden;
+      height: 100%;
+    }
+
+    body {
+      position: relative;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* CRT Scanlines Overlay */
+    .scanlines {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      background: repeating-linear-gradient(
+        to bottom,
+        rgba(240, 240, 240, 0.04) 0px,
+        rgba(240, 240, 240, 0.04) 1px,
+        transparent 1px,
+        transparent 4px
+      );
+      pointer-events: none;
+      z-index: 9999;
+    }
+
+    /* SVG Noise / Film Grain Overlay */
+    .grain {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      pointer-events: none;
+      z-index: 9998;
+      opacity: 0.03;
+      background: transparent;
+      filter: url(#noiseFilter);
+    }
+
+    /* Top Navbar */
+    .navbar {
+      height: 60px;
+      border-bottom: 1px solid #333;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 24px;
+      z-index: 10;
+      background-color: #0a0a0a;
+    }
+
+    .nav-brand {
+      font-family: 'Special Elite', serif;
+      font-size: 1.5rem;
+      letter-spacing: 2px;
+    }
+
+    .nav-back {
+      font-family: 'Courier Prime', monospace;
+      color: #f0f0f0;
+      text-decoration: none;
+      font-size: 0.9rem;
+      letter-spacing: 1px;
+      padding: 6px 12px;
+      border: 1px solid transparent;
+      transition: all 0.3s ease;
+    }
+
+    .nav-back:hover {
+      border-color: #f0f0f0;
+      box-shadow: 0 0 10px rgba(240, 240, 240, 0.3);
+      text-shadow: 0 0 5px rgba(240, 240, 240, 0.3);
+    }
+
+    /* Main Workspace Layout */
+    .workspace {
+      flex: 1;
+      display: flex;
+      position: relative;
+      overflow: hidden;
+      height: calc(100vh - 60px);
+    }
+
+    /* Display Area */
+    .display-area {
+      flex: 1;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 20px;
+      overflow: auto;
+      background-color: #050505;
+      position: relative;
+    }
+
+    /* Status Message overlay */
+    .status-overlay {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      font-size: 1rem;
+      color: #666;
+      text-align: center;
+      letter-spacing: 1px;
+      z-index: 5;
+      pointer-events: none;
+    }
+
+    .status-overlay span.cursor {
+      color: #39ff14;
+      animation: blink 0.8s step-end infinite;
+    }
+
+    @keyframes blink {
+      from, to { opacity: 1; }
+      50% { opacity: 0; }
+    }
+
+    /* ASCII output style */
+    #ascii-output {
+      font-family: monospace;
+      font-weight: bold;
+      color: #f0f0f0;
+      font-size: 8px;
+      line-height: 8px;
+      letter-spacing: 0px;
+      white-space: pre;
+      background-color: #000000;
+      padding: 10px;
+      border: 1px solid #111;
+      user-select: none;
+      display: none;
+    }
+
+    /* Captured action buttons style */
+    .capture-btn-group {
+      display: none;
+      gap: 15px;
+      z-index: 6;
+      margin-top: 15px;
+    }
+
+    .btn-action {
+      display: inline-block;
+      font-family: 'Courier Prime', monospace;
+      font-size: 0.9rem;
+      font-weight: 700;
+      color: #f0f0f0;
+      background-color: transparent;
+      border: 1px solid #f0f0f0;
+      padding: 10px 20px;
+      text-decoration: none;
+      letter-spacing: 2px;
+      transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+      position: relative;
+    }
+
+    .btn-action:hover {
+      box-shadow: 0 0 15px rgba(240, 240, 240, 0.4), inset 0 0 5px rgba(240, 240, 240, 0.2);
+      text-shadow: 0 0 5px rgba(240, 240, 240, 0.5);
+      background-color: rgba(240, 240, 240, 0.05);
+    }
+
+    /* Controls Panel */
+    .controls-panel {
+      width: 320px;
+      border-left: 1px solid #333;
+      background-color: #0a0a0a;
+      display: flex;
+      flex-direction: column;
+      transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+      z-index: 9;
+      position: relative;
+    }
+
+    .controls-panel.collapsed {
+      transform: translateX(320px);
+      position: absolute;
+      right: 0;
+      height: 100%;
+    }
+
+    /* Toggle control panel button */
+    .panel-toggle-btn {
+      position: absolute;
+      left: -40px;
+      top: 20px;
+      width: 40px;
+      height: 40px;
+      background-color: #0a0a0a;
+      border: 1px solid #333;
+      border-right: none;
+      color: #f0f0f0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'Courier Prime', monospace;
+      font-weight: bold;
+      font-size: 1.1rem;
+      border-radius: 4px 0 0 4px;
+      transition: all 0.3s ease;
+    }
+
+    .panel-toggle-btn:hover {
+      box-shadow: -4px 0 10px rgba(240, 240, 240, 0.1);
+      text-shadow: 0 0 5px rgba(240, 240, 240, 0.5);
+    }
+
+    .controls-header {
+      padding: 20px;
+      border-bottom: 1px solid #222;
+      font-family: 'Special Elite', serif;
+      font-size: 1.1rem;
+      letter-spacing: 1px;
+    }
+
+    .controls-content {
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 28px;
+      overflow-y: auto;
+      flex: 1;
+    }
+
+    .control-group {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .control-label {
+      font-size: 0.85rem;
+      color: #666;
+      letter-spacing: 1px;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .control-value {
+      color: #f0f0f0;
+      font-weight: bold;
+    }
+
+    /* Inputs Styling */
+    input[type="range"] {
+      -webkit-appearance: none;
+      width: 100%;
+      background: transparent;
+    }
+
+    input[type="range"]:focus {
+      outline: none;
+    }
+
+    input[type="range"]::-webkit-slider-runnable-track {
+      width: 100%;
+      height: 4px;
+      background: #222;
+      border: 1px solid #333;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      height: 16px;
+      width: 8px;
+      background: #f0f0f0;
+      border: 1px solid #fff;
+      -webkit-appearance: none;
+      margin-top: -6px;
+      transition: all 0.15s ease;
+    }
+
+    input[type="range"]::-webkit-slider-thumb:hover {
+      background: #39ff14;
+      border-color: #39ff14;
+      box-shadow: 0 0 8px rgba(57, 255, 20, 0.8);
+    }
+
+    /* Custom Terminal Buttons */
+    .btn-terminal-control {
+      font-family: 'Courier Prime', monospace;
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: #f0f0f0;
+      background-color: transparent;
+      border: 1px solid #333;
+      padding: 10px 14px;
+      text-align: center;
+      text-decoration: none;
+      letter-spacing: 1px;
+      transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+      width: 100%;
+    }
+
+    .btn-terminal-control:hover {
+      border-color: #f0f0f0;
+      box-shadow: 0 0 10px rgba(240, 240, 240, 0.3);
+      background-color: rgba(240, 240, 240, 0.03);
+    }
+
+    .btn-terminal-control.active {
+      border-color: #f0f0f0;
+      background-color: rgba(240, 240, 240, 0.08);
+      color: #f0f0f0;
+    }
+
+    .btn-terminal-primary {
+      border-color: #f0f0f0;
+    }
+    
+    .btn-terminal-primary:hover {
+      border-color: #39ff14;
+      box-shadow: 0 0 12px rgba(57, 255, 20, 0.3);
+      color: #39ff14;
+    }
+
+    .btn-row {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 10px;
+    }
+
+    /* Option selector container */
+    .option-selector {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    /* Hidden video element for processing */
+    #hidden-video {
+      display: none;
+    }
+
+    /* Mobile Adaptations */
+    @media (max-width: 768px) {
+      .workspace {
+        flex-direction: column;
+        overflow: hidden;
+      }
+      .controls-panel {
+        width: 100%;
+        height: auto;
+        border-left: none;
+        border-top: 1px solid #333;
+        position: absolute;
+        bottom: 0;
+        transform: translateY(100%);
+      }
+      .controls-panel.collapsed {
+        transform: translateY(100%);
+        position: absolute;
+        bottom: 0;
+        left: 0;
+        width: 100%;
+        height: auto;
+      }
+      .panel-toggle-btn {
+        left: auto;
+        right: 20px;
+        top: -40px;
+        border-right: 1px solid #333;
+        border-bottom: none;
+        border-radius: 4px 4px 0 0;
+        width: 120px;
+      }
+      .panel-toggle-btn::after {
+        content: " SETTINGS";
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Overlays -->
+  <div class="scanlines"></div>
+  <div class="grain"></div>
+
+  <!-- Noise Filter Definition -->
+  <svg style="display: none;">
+    <filter id="noiseFilter">
+      <feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="3" stitchTiles="stitch" />
+      <feColorMatrix type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 0.03 0" />
+    </filter>
+  </svg>
+
+  <!-- Navigation bar -->
+  <header class="navbar">
+    <div class="nav-brand">ASCII.CAM</div>
+    <div style="display: flex; gap: 12px;">
+      <a href="gallery.html" class="nav-back">[ 📂 GALLERY ]</a>
+      <a href="index.html" class="nav-back">[ ← BACK ]</a>
+    </div>
+  </header>
+
+  <!-- Workspace Area -->
+  <div class="workspace">
+    
+    <!-- Left Display Viewport -->
+    <div class="display-area" style="flex-direction: column;">
+      <div class="status-overlay" id="status-message">
+        <span>INITIALIZING TERMINAL CAMERA FEED<span class="cursor">_</span></span>
+      </div>
+      <pre id="ascii-output"></pre>
+      <div class="capture-btn-group" id="capture-actions">
+        <button class="btn-action" id="btn-download-capture">[ DOWNLOAD ]</button>
+        <button class="btn-action" id="btn-retry-capture">[ RETRY ]</button>
+      </div>
+    </div>
+
+    <!-- Right Controls panel -->
+    <aside class="controls-panel" id="sidebar">
+      <button class="panel-toggle-btn" id="toggle-sidebar-btn" aria-label="Toggle settings panel">&lt;</button>
+      
+      <div class="controls-header">TERMINAL.CONFIG</div>
+      
+      <div class="controls-content">
+        <!-- Brightness Slider -->
+        <div class="control-group">
+          <label class="control-label">
+            <span>BRIGHTNESS</span>
+            <span class="control-value" id="brightness-val">0</span>
+          </label>
+          <input type="range" id="brightness-slider" min="-50" max="50" value="0">
+        </div>
+
+        <!-- Contrast Slider -->
+        <div class="control-group">
+          <label class="control-label">
+            <span>CONTRAST</span>
+            <span class="control-value" id="contrast-val">1.0</span>
+          </label>
+          <input type="range" id="contrast-slider" min="0.5" max="3.0" step="0.1" value="1.0">
+        </div>
+
+        <!-- Density (Resolution) Slider -->
+        <div class="control-group">
+          <label class="control-label">
+            <span>CHARACTER DENSITY</span>
+            <span class="control-value" id="density-val">80</span>
+          </label>
+          <input type="range" id="density-slider" min="60" max="160" value="80">
+        </div>
+
+        <!-- Character set selectors -->
+        <div class="control-group">
+          <label class="control-label">CHARACTER SET</label>
+          <div class="option-selector">
+            <button class="btn-terminal-control active" id="btn-charset-dense" data-charset="dense">DENSE ( @#%*+=-. )</button>
+            <button class="btn-terminal-control" id="btn-charset-classic" data-charset="classic">CLASSIC ( @#S%?*+;:,. )</button>
+            <button class="btn-terminal-control" id="btn-charset-minimal" data-charset="minimal">MINIMAL ( . : | - _ )</button>
+          </div>
+        </div>
+
+        <!-- Invert Toggle -->
+        <div class="control-group">
+          <button class="btn-terminal-control" id="btn-invert-toggle">INVERT SIGNAL: [ OFF ]</button>
+        </div>
+
+        <hr style="border: 0; border-top: 1px solid #222; margin: 5px 0;">
+
+        <!-- Main Actions -->
+        <div class="btn-row">
+          <button class="btn-terminal-control btn-terminal-primary" id="btn-camera-toggle">STOP SIGNAL</button>
+          <button class="btn-terminal-control btn-terminal-primary" id="btn-capture">CAPTURE FRAME</button>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Hidden elements for stream and processing -->
+  <video id="hidden-video" autoplay playsinline></video>
+
+  <script>
+    // Elements
+    const video = document.getElementById('hidden-video');
+    const asciiOutput = document.getElementById('ascii-output');
+    const statusMessage = document.getElementById('status-message');
+    const brightnessSlider = document.getElementById('brightness-slider');
+    const brightnessVal = document.getElementById('brightness-val');
+    const contrastSlider = document.getElementById('contrast-slider');
+    const contrastVal = document.getElementById('contrast-val');
+    const densitySlider = document.getElementById('density-slider');
+    const densityVal = document.getElementById('density-val');
+    const btnInvert = document.getElementById('btn-invert-toggle');
+    const btnCameraToggle = document.getElementById('btn-camera-toggle');
+    const btnCapture = document.getElementById('btn-capture');
+    const btnDownloadCapture = document.getElementById('btn-download-capture');
+    const btnRetryCapture = document.getElementById('btn-retry-capture');
+    const captureActions = document.getElementById('capture-actions');
+    
+    const sidebar = document.getElementById('sidebar');
+    const toggleSidebarBtn = document.getElementById('toggle-sidebar-btn');
+
+    // State Variables
+    let stream = null;
+    let isCameraActive = false;
+    let isFrozen = false;
+    let animationFrameId = null;
+    let offscreenCanvas = document.createElement('canvas');
+    let offscreenCtx = offscreenCanvas.getContext('2d');
+    
+    // Settings defaults
+    let brightness = 0;
+    let contrast = 1.0;
+    let density = 80;
+    let invert = false;
+    let activeCharset = 'dense';
+
+    // Character set presets
+    // Hand-picked character strings scaled from darkest to lightest representation
+    const charsets = {
+      dense: ['@', '#', '%', '*', '+', '=', '-', '.', ' '],
+      classic: ['@', '#', 'S', '%', '?', '*', '+', ';', ':', ',', '.', ' '],
+      minimal: ['.', ':', '|', '-', '_', ' ']
+    };
+
+    // Toggle Settings panel on desktop / mobile
+    let isCollapsed = false;
+    function updateSidebarState() {
+      if (isCollapsed) {
+        sidebar.classList.add('collapsed');
+        toggleSidebarBtn.textContent = window.innerWidth <= 768 ? "SETTINGS" : ">";
+      } else {
+        sidebar.classList.remove('collapsed');
+        toggleSidebarBtn.textContent = window.innerWidth <= 768 ? "CLOSE" : "<";
+      }
+    }
+
+    toggleSidebarBtn.addEventListener('click', () => {
+      isCollapsed = !isCollapsed;
+      updateSidebarState();
+    });
+
+    // Check width to start collapsed on mobile
+    if (window.innerWidth <= 768) {
+      isCollapsed = true;
+      updateSidebarState();
+    }
+
+    // Event Listeners for Controls
+    brightnessSlider.addEventListener('input', (e) => {
+      brightness = parseInt(e.target.value);
+      brightnessVal.textContent = brightness > 0 ? `+${brightness}` : brightness;
+    });
+
+    contrastSlider.addEventListener('input', (e) => {
+      contrast = parseFloat(e.target.value);
+      contrastVal.textContent = contrast.toFixed(1);
+    });
+
+    densitySlider.addEventListener('input', (e) => {
+      density = parseInt(e.target.value);
+      densityVal.textContent = density;
+    });
+
+    // Charset Toggles
+    const charsetButtons = {
+      dense: document.getElementById('btn-charset-dense'),
+      classic: document.getElementById('btn-charset-classic'),
+      minimal: document.getElementById('btn-charset-minimal')
+    };
+
+    Object.keys(charsetButtons).forEach(key => {
+      charsetButtons[key].addEventListener('click', () => {
+        // Deactivate others
+        Object.values(charsetButtons).forEach(btn => btn.classList.remove('active'));
+        // Activate selected
+        charsetButtons[key].classList.add('active');
+        activeCharset = key;
+      });
+    });
+
+    // Invert Toggle
+    btnInvert.addEventListener('click', () => {
+      invert = !invert;
+      btnInvert.textContent = invert ? 'INVERT SIGNAL: [ ON ]' : 'INVERT SIGNAL: [ OFF ]';
+      btnInvert.classList.toggle('active', invert);
+    });
+
+    // Camera Toggle
+    btnCameraToggle.addEventListener('click', () => {
+      if (isCameraActive) {
+        stopCamera();
+      } else {
+        startCamera();
+      }
+    });
+
+    // Capture Buttons
+    btnCapture.addEventListener('click', captureFrame);
+    btnDownloadCapture.addEventListener('click', downloadPNG);
+    btnRetryCapture.addEventListener('click', retryCapture);
+
+    // Initialize Camera Stream
+    async function startCamera() {
+      statusMessage.style.display = 'block';
+      statusMessage.innerHTML = 'CONNECTING TO VIDEO DEVICE<span class="cursor">_</span>';
+      
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            width: { ideal: 640 },
+            height: { ideal: 480 },
+            facingMode: 'user'
+          },
+          audio: false
+        });
+
+        video.srcObject = stream;
+        isCameraActive = true;
+        btnCameraToggle.textContent = 'STOP SIGNAL';
+        btnCameraToggle.classList.remove('active');
+
+        // Once video plays, start processing loop
+        video.onloadedmetadata = () => {
+          statusMessage.style.display = 'none';
+          asciiOutput.style.display = 'block';
+          processFrame();
+        };
+
+      } catch (err) {
+        console.error('Camera access failed:', err);
+        statusMessage.innerHTML = 'ERROR: VIDEO FEED OFFLINE<br><span style="font-size:0.85rem;color:#888;">check site permissions and restart</span><span class="cursor">_</span>';
+      }
+    }
+
+    function stopCamera() {
+      if (animationFrameId) {
+        cancelAnimationFrame(animationFrameId);
+        animationFrameId = null;
+      }
+
+      if (stream) {
+        stream.getTracks().forEach(track => track.stop());
+        stream = null;
+      }
+
+      isCameraActive = false;
+      isFrozen = false;
+      btnCameraToggle.textContent = 'START SIGNAL';
+      btnCameraToggle.classList.add('active');
+
+      asciiOutput.style.display = 'none';
+      captureActions.style.display = 'none';
+      statusMessage.style.display = 'block';
+      statusMessage.innerHTML = 'SIGNAL DISCONNECTED<span class="cursor">_</span>';
+    }
+
+    // Main ASCII Processing Loop
+    function processFrame() {
+      if (!isCameraActive || video.paused || video.ended) {
+        return;
+      }
+
+      const videoWidth = video.videoWidth;
+      const videoHeight = video.videoHeight;
+
+      if (videoWidth > 0 && videoHeight > 0) {
+        const aspect = videoHeight / videoWidth;
+        // 1:1 character aspect ratio for square cell layout
+        const fontCorrection = 1.0; 
+        
+        const cols = density;
+        const rows = Math.floor(cols * aspect * fontCorrection);
+
+        offscreenCanvas.width = cols;
+        offscreenCanvas.height = rows;
+
+        // Draw video frame mirrored onto tiny canvas
+        offscreenCtx.translate(cols, 0);
+        offscreenCtx.scale(-1, 1);
+        offscreenCtx.drawImage(video, 0, 0, cols, rows);
+        offscreenCtx.setTransform(1, 0, 0, 1, 0, 0); // reset scale/mirror
+
+        // Extract pixel data
+        const imgData = offscreenCtx.getImageData(0, 0, cols, rows);
+        const data = imgData.data;
+
+        // Build ASCII output
+        let asciiStr = '';
+        const currentChars = charsets[activeCharset];
+        const numChars = currentChars.length;
+
+        for (let y = 0; y < rows; y++) {
+          for (let x = 0; x < cols; x++) {
+            const idx = (y * cols + x) * 4;
+            const r = data[idx];
+            const g = data[idx + 1];
+            const b = data[idx + 2];
+
+            // 1. Calculate base luminance (perceptual)
+            let luminance = 0.299 * r + 0.587 * g + 0.114 * b;
+
+            // 2. Adjust Brightness
+            luminance += brightness;
+
+            // 3. Adjust Contrast
+            luminance = ((luminance / 255.0 - 0.5) * contrast + 0.5) * 255.0;
+
+            // Clamp luminance to 0-255
+            luminance = Math.max(0, Math.min(255, luminance));
+
+            // Normalize to 0 - 1
+            let normVal = luminance / 255.0;
+
+            // Invert if active
+            if (invert) {
+              normVal = 1.0 - normVal;
+            }
+
+            // Map value to character array index
+            const charIdx = Math.floor(normVal * (numChars - 1));
+            asciiStr += currentChars[charIdx];
+          }
+          asciiStr += '\n';
+        }
+
+        // Output text
+        asciiOutput.textContent = asciiStr;
+        // ASCII output styling is fixed at 8px font-size and 8px line-height to ensure square cells
+      }
+
+      animationFrameId = requestAnimationFrame(processFrame);
+    }
+
+    // Shared high-res canvas generator for capture and downloads
+    function getCanvasDataURL() {
+      const asciiLines = asciiOutput.textContent.split('\n');
+      if (asciiLines.length === 0 || asciiLines[0].length === 0) return '';
+
+      const captureCanvas = document.createElement('canvas');
+      const captureCtx = captureCanvas.getContext('2d');
+
+      const fontSize = 12; 
+      const charWidth = 12; // 1:1 square cells for captured image
+      const charHeight = 12;
+
+      const cols = asciiLines[0].length;
+      const rows = asciiLines.length - 1; // last element is trailing newline
+
+      captureCanvas.width = cols * charWidth + 40;
+      captureCanvas.height = rows * charHeight + 40;
+
+      // Fill canvas background
+      captureCtx.fillStyle = '#0a0a0a';
+      captureCtx.fillRect(0, 0, captureCanvas.width, captureCanvas.height);
+
+      // Draw standard terminal border frame
+      captureCtx.strokeStyle = '#333333';
+      captureCtx.lineWidth = 1;
+      captureCtx.strokeRect(10, 10, captureCanvas.width - 20, captureCanvas.height - 20);
+
+      // Render ASCII characters line-by-line
+      captureCtx.fillStyle = '#f0f0f0';
+      captureCtx.font = `bold ${fontSize}px 'Courier Prime', Courier, monospace`;
+      captureCtx.textBaseline = 'top';
+
+      for (let i = 0; i < rows; i++) {
+        const line = asciiLines[i];
+        captureCtx.fillText(line, 20, 20 + (i * charHeight));
+      }
+
+      return captureCanvas.toDataURL('image/png');
+    }
+
+    // Save capture to LocalStorage gallery
+    function saveToGallery(dataUrl) {
+      try {
+        const gallery = JSON.parse(localStorage.getItem('ascii_gallery') || '[]');
+        const now = new Date();
+        const dateOptions = { year: 'numeric', month: 'long', day: 'numeric' };
+        const readableDate = now.toLocaleDateString('en-US', dateOptions);
+
+        const entry = {
+          id: Date.now().toString(),
+          src: dataUrl,
+          date: readableDate,
+          favourite: false,
+          deleted: false
+        };
+
+        gallery.push(entry);
+
+        // Keep last 50 captures maximum
+        while (gallery.length > 50) {
+          gallery.shift();
+        }
+
+        localStorage.setItem('ascii_gallery', JSON.stringify(gallery));
+      } catch (e) {
+        console.error('LocalStorage save failed:', e);
+      }
+    }
+
+    // Custom PNG Capture Generator
+    function captureFrame() {
+      if (!isCameraActive || isFrozen) return;
+
+      isFrozen = true;
+      if (animationFrameId) {
+        cancelAnimationFrame(animationFrameId);
+        animationFrameId = null;
+      }
+
+      // Generate and save frame
+      const dataUrl = getCanvasDataURL();
+      if (dataUrl) {
+        saveToGallery(dataUrl);
+      }
+
+      captureActions.style.display = 'flex';
+    }
+
+    function downloadPNG() {
+      const dataUrl = getCanvasDataURL();
+      if (!dataUrl) return;
+
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+      const link = document.createElement('a');
+      link.download = `ascii-cam-${timestamp}.png`;
+      link.href = dataUrl;
+      link.click();
+    }
+
+    function retryCapture() {
+      isFrozen = false;
+      captureActions.style.display = 'none';
+      if (isCameraActive) {
+        processFrame();
+      }
+    }
+
+    // Auto-run on start
+    window.addEventListener('DOMContentLoaded', () => {
+      startCamera();
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,1124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ASCII.CAM — Portrait Gallery</title>
+  <meta name="description" content="Manage and view your ASCII webcam captures in the macOS-inspired Photos catalog.">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2280%22>🖥️</text></svg>">
+  
+  <style>
+    /* macOS Light Mode Design Tokens */
+    :root {
+      --bg-color: #ffffff;
+      --sidebar-bg: #f6f6f6;
+      --border-color: #e5e5e5;
+      --text-main: #333333;
+      --text-muted: #8e8e93;
+      --apple-blue: #0071e3;
+      --apple-blue-hover: #005bb5;
+      --apple-red: #ff3b30;
+      --apple-yellow: #ffcc00;
+      --apple-green: #34c759;
+      --card-bg: #fafafa;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    body {
+      background-color: #d1d1d6; /* Desktop background wrapper */
+      color: var(--text-main);
+      height: 100vh;
+      overflow: hidden;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 20px;
+    }
+
+    /* Fake Mac Window Wrapper */
+    .app-window {
+      width: 100%;
+      max-width: 1200px;
+      height: 100%;
+      max-height: 800px;
+      background-color: var(--bg-color);
+      border-radius: 12px;
+      border: 1px solid rgba(0, 0, 0, 0.15);
+      box-shadow: 0 30px 70px rgba(0, 0, 0, 0.25);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      position: relative;
+    }
+
+    /* Top Bar Titlebar */
+    .title-bar {
+      background-color: #f6f6f6;
+      height: 52px;
+      border-bottom: 1px solid var(--border-color);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      user-select: none;
+      z-index: 10;
+    }
+
+    .window-controls {
+      display: flex;
+      gap: 8px;
+    }
+
+    .dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+      font-weight: bold;
+      color: transparent;
+      user-select: none;
+      transition: color 0.1s ease;
+      cursor: pointer;
+      line-height: 1;
+    }
+
+    .dot.red { background-color: var(--apple-red); }
+    .dot.yellow { background-color: var(--apple-yellow); }
+    .dot.green { background-color: var(--apple-green); }
+
+    .window-controls:hover .dot {
+      color: rgba(0, 0, 0, 0.6);
+    }
+
+    .app-title {
+      font-size: 1rem;
+      font-weight: 600;
+      color: #1d1d1f;
+      letter-spacing: -0.2px;
+    }
+
+    /* Search Input */
+    .search-box {
+      position: relative;
+      width: 200px;
+    }
+
+    .search-input {
+      width: 100%;
+      background-color: #e3e3e6;
+      border: none;
+      border-radius: 6px;
+      padding: 6px 10px 6px 28px;
+      font-size: 0.85rem;
+      color: var(--text-main);
+      outline: none;
+      transition: background-color 0.2s;
+    }
+
+    .search-input:focus {
+      background-color: #dbdbdf;
+    }
+
+    .search-icon {
+      position: absolute;
+      left: 8px;
+      top: 52%;
+      transform: translateY(-50%);
+      width: 13px;
+      height: 13px;
+      fill: var(--text-muted);
+      pointer-events: none;
+    }
+
+    /* Window Split Main Layout */
+    .window-body {
+      flex: 1;
+      display: flex;
+      overflow: hidden;
+    }
+
+    /* Left Sidebar */
+    .sidebar {
+      width: 230px;
+      background-color: var(--sidebar-bg);
+      border-right: 1px solid var(--border-color);
+      display: flex;
+      flex-direction: column;
+      padding: 20px 10px;
+      gap: 16px;
+      user-select: none;
+    }
+
+    .sidebar-section {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .sidebar-header {
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      padding: 4px 10px;
+    }
+
+    .sidebar-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 12px;
+      font-size: 0.88rem;
+      font-weight: 500;
+      border-radius: 6px;
+      color: #333333;
+      text-decoration: none;
+      cursor: pointer;
+      transition: background-color 0.15s, color 0.15s;
+    }
+
+    .sidebar-item:hover {
+      background-color: rgba(0, 0, 0, 0.05);
+    }
+
+    .sidebar-item.active {
+      background-color: var(--apple-blue);
+      color: #ffffff;
+    }
+
+    .sidebar-item.active svg {
+      fill: #ffffff;
+    }
+
+    .sidebar-item svg {
+      width: 16px;
+      height: 16px;
+      fill: var(--text-muted);
+      transition: fill 0.15s;
+    }
+
+    .sidebar-item.active svg {
+      fill: #ffffff;
+    }
+
+    /* Main Content Viewport */
+    .content-viewport {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      background-color: var(--bg-color);
+      overflow-y: auto;
+      position: relative;
+    }
+
+    /* Warning Banner (Recently Deleted Only) */
+    .warning-banner {
+      display: none;
+      background-color: #fff9e6;
+      border-bottom: 1px solid #ffeebb;
+      padding: 12px 24px;
+      font-size: 0.85rem;
+      color: #7b6000;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Grid Area and Categories Grouping */
+    .gallery-container {
+      padding: 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 28px;
+    }
+
+    .date-group {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .date-heading {
+      font-size: 1.25rem;
+      font-weight: 700;
+      color: #1d1d1f;
+      letter-spacing: -0.3px;
+      border-bottom: 1px solid var(--border-color);
+      padding-bottom: 8px;
+    }
+
+    .photos-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+      gap: 20px;
+    }
+
+    /* Portrait Photo Card */
+    .photo-card {
+      position: relative;
+      aspect-ratio: 1;
+      border-radius: 8px;
+      overflow: hidden;
+      background-color: var(--card-bg);
+      border: 1px solid rgba(0, 0, 0, 0.05);
+      cursor: pointer;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+      transition: transform 0.2s, box-shadow 0.2s;
+    }
+
+    .photo-card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 16px rgba(0, 0, 0, 0.08);
+    }
+
+    .photo-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    /* Hover overlay controls */
+    .card-overlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: linear-gradient(to top, rgba(0,0,0,0.5) 0%, rgba(0,0,0,0) 50%);
+      opacity: 0;
+      transition: opacity 0.2s;
+      display: flex;
+      justify-content: flex-end;
+      align-items: flex-end;
+      padding: 12px;
+      gap: 8px;
+    }
+
+    .photo-card:hover .card-overlay {
+      opacity: 1;
+    }
+
+    .card-btn {
+      background-color: rgba(255, 255, 255, 0.9);
+      border: none;
+      border-radius: 50%;
+      width: 32px;
+      height: 32px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: transform 0.15s, background-color 0.15s;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    }
+
+    .card-btn:hover {
+      transform: scale(1.1);
+      background-color: #ffffff;
+    }
+
+    .card-btn svg {
+      width: 15px;
+      height: 15px;
+      fill: #333333;
+    }
+
+    .card-btn.btn-fav svg {
+      fill: var(--text-main);
+    }
+
+    .card-btn.btn-fav.active svg {
+      fill: var(--apple-red);
+    }
+
+    .card-btn.btn-delete:hover svg {
+      fill: var(--apple-red);
+    }
+
+    /* Heart Badge Corner */
+    .heart-badge {
+      position: absolute;
+      top: 8px;
+      left: 8px;
+      background-color: rgba(255, 255, 255, 0.85);
+      backdrop-filter: blur(4px);
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+      pointer-events: none;
+    }
+
+    .heart-badge svg {
+      width: 11px;
+      height: 11px;
+      fill: var(--apple-red);
+    }
+
+    /* Trash specific hover buttons */
+    .trash-action-btn {
+      background-color: rgba(255, 255, 255, 0.9);
+      color: var(--text-main);
+      border: none;
+      border-radius: 4px;
+      padding: 6px 10px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .trash-action-btn:hover {
+      transform: scale(1.05);
+      background-color: #fff;
+    }
+
+    .trash-action-btn.btn-delete-perm:hover {
+      background-color: var(--apple-red);
+      color: #fff;
+    }
+
+    /* Empty State View */
+    .empty-state {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      flex: 1;
+      padding: 40px;
+      text-align: center;
+    }
+
+    .empty-icon {
+      font-family: monospace;
+      font-size: 3rem;
+      color: var(--text-muted);
+      margin-bottom: 16px;
+      font-weight: bold;
+    }
+
+    .empty-text {
+      font-size: 1.15rem;
+      font-weight: 600;
+      color: #1d1d1f;
+      margin-bottom: 6px;
+    }
+
+    .empty-subtext {
+      font-size: 0.9rem;
+      color: var(--text-muted);
+      margin-bottom: 24px;
+      max-width: 320px;
+    }
+
+    .btn-apple {
+      display: inline-block;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: #ffffff;
+      background-color: var(--apple-blue);
+      border: none;
+      border-radius: 6px;
+      padding: 8px 16px;
+      text-decoration: none;
+      cursor: pointer;
+      transition: background-color 0.15s;
+    }
+
+    .btn-apple:hover {
+      background-color: var(--apple-blue-hover);
+    }
+
+    /* Lightbox Overlay View */
+    .lightbox-overlay {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      background-color: rgba(0, 0, 0, 0.92);
+      backdrop-filter: blur(10px);
+      z-index: 9999;
+      display: none;
+      justify-content: center;
+      align-items: center;
+      opacity: 0;
+      transition: opacity 0.25s ease;
+    }
+
+    .lightbox-overlay.active {
+      display: flex;
+      opacity: 1;
+    }
+
+    /* Lightbox top actions toolbar */
+    .lightbox-toolbar {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 60px;
+      background: linear-gradient(to bottom, rgba(0,0,0,0.5) 0%, rgba(0,0,0,0) 100%);
+      display: flex;
+      justify-content: flex-end;
+      align-items: center;
+      padding: 0 24px;
+      gap: 16px;
+      z-index: 100;
+    }
+
+    .lightbox-btn {
+      background-color: rgba(255, 255, 255, 0.15);
+      color: #ffffff;
+      border: none;
+      border-radius: 6px;
+      padding: 8px 14px;
+      font-size: 0.85rem;
+      font-weight: 500;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      transition: background-color 0.15s, transform 0.15s;
+    }
+
+    .lightbox-btn:hover {
+      background-color: rgba(255, 255, 255, 0.25);
+      transform: translateY(-1px);
+    }
+
+    .lightbox-btn svg {
+      width: 14px;
+      height: 14px;
+      fill: #ffffff;
+    }
+
+    .lightbox-btn.btn-fav-lb.active {
+      color: #ff453a;
+    }
+    
+    .lightbox-btn.btn-fav-lb.active svg {
+      fill: #ff453a;
+    }
+
+    /* Large Centered Image */
+    .lightbox-img-wrapper {
+      max-width: 85%;
+      max-height: 80%;
+      position: relative;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+
+    .lightbox-img {
+      max-width: 100%;
+      max-height: 100%;
+      border-radius: 8px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+      border: 1px solid rgba(255,255,255,0.05);
+      object-fit: contain;
+    }
+
+    /* Navigation Arrows */
+    .nav-arrow {
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      background-color: rgba(255, 255, 255, 0.1);
+      border: none;
+      border-radius: 50%;
+      width: 50px;
+      height: 50px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background-color 0.2s, transform 0.2s;
+    }
+
+    .nav-arrow:hover {
+      background-color: rgba(255, 255, 255, 0.25);
+      transform: translateY(-50%) scale(1.05);
+    }
+
+    .nav-arrow svg {
+      width: 20px;
+      height: 20px;
+      fill: #ffffff;
+    }
+
+    .nav-arrow.left { left: 24px; }
+    .nav-arrow.right { right: 24px; }
+
+    /* Mobile Responsive Grid overrides */
+    @media (max-width: 768px) {
+      body {
+        padding: 0;
+      }
+      .app-window {
+        border-radius: 0;
+        border: none;
+        max-height: 100vh;
+      }
+      .window-body {
+        flex-direction: column;
+      }
+      .sidebar {
+        width: 100%;
+        height: auto;
+        padding: 10px;
+        flex-direction: row;
+        overflow-x: auto;
+        border-right: none;
+        border-bottom: 1px solid var(--border-color);
+      }
+      .sidebar-section {
+        flex-direction: row;
+        gap: 6px;
+      }
+      .sidebar-header {
+        display: none;
+      }
+      .sidebar-item {
+        padding: 6px 12px;
+        font-size: 0.8rem;
+        white-space: nowrap;
+      }
+      .photos-grid {
+        grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+        gap: 12px;
+      }
+      .gallery-container {
+        padding: 16px;
+      }
+      .nav-arrow {
+        width: 40px;
+        height: 40px;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Overlays -->
+  <div class="scanlines"></div>
+  <div class="grain"></div>
+
+  <!-- Noise Filter Definition -->
+  <svg style="display: none;">
+    <filter id="noiseFilter">
+      <feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="3" stitchTiles="stitch" />
+      <feColorMatrix type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 0.03 0" />
+    </filter>
+  </svg>
+
+  <!-- Main Window wrapper -->
+  <div class="app-window">
+    
+    <!-- Top Bar -->
+    <header class="title-bar">
+      <div class="window-controls">
+        <span class="dot red" onclick="window.location.href='terminal.html'" title="Exit to Terminal">×</span>
+        <span class="dot yellow">−</span>
+        <span class="dot green">+</span>
+      </div>
+      
+      <div class="app-title">Photos</div>
+      
+      <div class="search-box">
+        <svg class="search-icon" viewBox="0 0 24 24">
+          <path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/>
+        </svg>
+        <input type="text" class="search-input" id="search-bar" placeholder="Search by Date">
+      </div>
+    </header>
+
+    <!-- Content Workspace -->
+    <div class="window-body">
+      
+      <!-- Left Navigation Sidebar -->
+      <aside class="sidebar">
+        <div class="sidebar-section">
+          <div class="sidebar-header">Library</div>
+          <a class="sidebar-item active" id="menu-all-photos" onclick="switchTab('all')">
+            <svg viewBox="0 0 24 24"><path d="M22 16V4c0-1.1-.9-2-2-2H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2zm-11-4 2.03 2.71L16 11l4 5H8l3-4zM2 6v14c0 1.1.9 2 2 2h14v-2H4V6H2z"/></svg>
+            <span>All Photos</span>
+          </a>
+          <a class="sidebar-item" id="menu-favourites" onclick="switchTab('favourites')">
+            <svg viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+            <span>Favourites</span>
+          </a>
+        </div>
+        
+        <div class="sidebar-section">
+          <div class="sidebar-header">Utilities</div>
+          <a class="sidebar-item" id="menu-recently-deleted" onclick="switchTab('deleted')">
+            <svg viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+            <span>Recently Deleted</span>
+          </a>
+        </div>
+      </aside>
+
+      <!-- Main Display Viewport -->
+      <main class="content-viewport">
+        <!-- Recently Deleted warning banner -->
+        <div class="warning-banner" id="delete-banner">
+          <svg style="width:16px;height:16px;fill:#7b6000;" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></svg>
+          <span>Photos are kept here for 30 days before being permanently deleted.</span>
+        </div>
+
+        <!-- Scrollable gallery content -->
+        <div id="gallery-scroller" class="gallery-container">
+          <!-- Dynamic layout gets inserted here -->
+        </div>
+
+        <!-- Empty State Viewport -->
+        <div class="empty-state" id="empty-view">
+          <div class="empty-icon">[ ]</div>
+          <div class="empty-text" id="empty-title">No portraits yet.</div>
+          <div class="empty-subtext" id="empty-description">Launch ASCII.CAM to capture your first portrait.</div>
+          <a href="terminal.html" class="btn-apple" id="empty-cta">[ OPEN TERMINAL ]</a>
+        </div>
+      </main>
+
+    </div>
+  </div>
+
+  <!-- Lightbox Overlay -->
+  <div class="lightbox-overlay" id="lightbox">
+    <!-- Toolbar controls -->
+    <div class="lightbox-toolbar">
+      <button class="lightbox-btn btn-fav-lb" id="lightbox-fav-btn">
+        <svg viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+        <span>Favourite</span>
+      </button>
+      <button class="lightbox-btn" id="lightbox-download-btn">
+        <svg viewBox="0 0 24 24"><path d="M19.35 10.04A7.49 7.49 0 0 0 12 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 0 0 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM17 13l-5 5-5-5h3V9h4v4h3z"/></svg>
+        <span>Download</span>
+      </button>
+      <button class="lightbox-btn" id="lightbox-delete-btn" style="background-color:rgba(255, 59, 48, 0.3);">
+        <svg viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+        <span>Delete</span>
+      </button>
+      <button class="lightbox-btn" id="lightbox-close-btn" style="background-color:rgba(255, 255, 255, 0.25);">
+        <span>✕ Close</span>
+      </button>
+    </div>
+
+    <!-- Arrow toggles -->
+    <button class="nav-arrow left" id="lightbox-prev-btn" aria-label="Previous image">
+      <svg viewBox="0 0 24 24"><path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
+    </button>
+    <button class="nav-arrow right" id="lightbox-next-btn" aria-label="Next image">
+      <svg viewBox="0 0 24 24"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
+    </button>
+
+    <div class="lightbox-img-wrapper" id="lightbox-click-outside">
+      <img class="lightbox-img" id="lightbox-image" src="" alt="Enlarged ASCII Portrait">
+    </div>
+  </div>
+
+  <script>
+    // State management
+    let activeTab = 'all'; // all, favourites, deleted
+    let galleryData = [];
+    let activeLightboxIndex = -1;
+    let filteredLightboxData = []; // subset of data currently rendered on screen
+    let searchQuery = '';
+
+    // DOM Elements
+    const galleryScroller = document.getElementById('gallery-scroller');
+    const warningBanner = document.getElementById('delete-banner');
+    const emptyView = document.getElementById('empty-view');
+    const searchBar = document.getElementById('search-bar');
+    
+    // Lightbox DOM Elements
+    const lightbox = document.getElementById('lightbox');
+    const lightboxImage = document.getElementById('lightbox-image');
+    const lightboxFavBtn = document.getElementById('lightbox-fav-btn');
+    const lightboxDownloadBtn = document.getElementById('lightbox-download-btn');
+    const lightboxDeleteBtn = document.getElementById('lightbox-delete-btn');
+    const lightboxCloseBtn = document.getElementById('lightbox-close-btn');
+    const lightboxPrevBtn = document.getElementById('lightbox-prev-btn');
+    const lightboxNextBtn = document.getElementById('lightbox-next-btn');
+
+    // Tab Links
+    const tabs = {
+      all: document.getElementById('menu-all-photos'),
+      favourites: document.getElementById('menu-favourites'),
+      deleted: document.getElementById('menu-recently-deleted')
+    };
+
+    // Load fresh data from localStorage
+    function loadData() {
+      galleryData = JSON.parse(localStorage.getItem('ascii_gallery') || '[]');
+    }
+
+    // Save current active state to localStorage
+    function saveData() {
+      localStorage.setItem('ascii_gallery', JSON.stringify(galleryData));
+    }
+
+    // Switch between tabs
+    function switchTab(tabName) {
+      activeTab = tabName;
+      
+      // Update sidebar state
+      Object.keys(tabs).forEach(key => {
+        tabs[key].classList.toggle('active', key === tabName);
+      });
+
+      // Toggle Recently Deleted banner
+      warningBanner.style.display = (tabName === 'deleted') ? 'flex' : 'none';
+
+      // Clear search
+      searchBar.value = '';
+      searchQuery = '';
+
+      renderGallery();
+    }
+
+    // Helper to calculate Today/Yesterday relative dates
+    function normalizeDateHeading(dateString) {
+      const now = new Date();
+      const dateOptions = { year: 'numeric', month: 'long', day: 'numeric' };
+      const todayStr = now.toLocaleDateString('en-US', dateOptions);
+      
+      const yesterday = new Date(now);
+      yesterday.setDate(now.getDate() - 1);
+      const yesterdayStr = yesterday.toLocaleDateString('en-US', dateOptions);
+
+      if (dateString === todayStr) return 'Today';
+      if (dateString === yesterdayStr) return 'Yesterday';
+      return dateString;
+    }
+
+    // Core renderer mapping items to grid
+    function renderGallery() {
+      loadData();
+      galleryScroller.innerHTML = '';
+      emptyView.style.display = 'none';
+
+      // Filter based on active tab and search query
+      let filtered = galleryData.filter(item => {
+        // Tab filtering
+        if (activeTab === 'all') {
+          return !item.deleted;
+        } else if (activeTab === 'favourites') {
+          return item.favourite && !item.deleted;
+        } else if (activeTab === 'deleted') {
+          return item.deleted;
+        }
+        return true;
+      });
+
+      if (searchQuery.trim() !== '') {
+        const query = searchQuery.toLowerCase();
+        filtered = filtered.filter(item => item.date.toLowerCase().includes(query));
+      }
+
+      // Save list reference for Lightbox navigation
+      filteredLightboxData = filtered;
+
+      if (filtered.length === 0) {
+        showEmptyState();
+        return;
+      }
+
+      // Group by date (newest first)
+      const groups = {};
+      // Iterate in reverse to keep newest items first
+      for (let i = filtered.length - 1; i >= 0; i--) {
+        const item = filtered[i];
+        if (!groups[item.date]) {
+          groups[item.date] = [];
+        }
+        groups[item.date].push(item);
+      }
+
+      // Render grouped sections
+      Object.keys(groups).forEach(dateStr => {
+        const dateGroup = document.createElement('div');
+        dateGroup.className = 'date-group';
+
+        const heading = document.createElement('h3');
+        heading.className = 'date-heading';
+        heading.textContent = normalizeDateHeading(dateStr);
+        dateGroup.appendChild(heading);
+
+        const grid = document.createElement('div');
+        grid.className = 'photos-grid';
+
+        groups[dateStr].forEach(item => {
+          const card = document.createElement('div');
+          card.className = 'photo-card';
+          card.addEventListener('click', () => openLightbox(item.id));
+          
+          const img = document.createElement('img');
+          img.className = 'photo-img';
+          img.src = item.src;
+          img.alt = 'ASCII Portrait';
+          card.appendChild(img);
+
+          // Heart Corner Badge
+          const heartBadge = document.createElement('div');
+          heartBadge.className = 'heart-badge';
+          heartBadge.style.display = item.favourite ? 'flex' : 'none';
+          heartBadge.innerHTML = `<svg viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>`;
+          card.appendChild(heartBadge);
+
+          // Card Overlay Controls
+          const overlay = document.createElement('div');
+          overlay.className = 'card-overlay';
+
+          if (activeTab === 'deleted') {
+            // Deleted Tab specific actions
+            const recoverBtn = document.createElement('button');
+            recoverBtn.className = 'trash-action-btn';
+            recoverBtn.textContent = 'Recover';
+            recoverBtn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              recoverItem(item.id);
+            });
+
+            const deletePermBtn = document.createElement('button');
+            deletePermBtn.className = 'trash-action-btn btn-delete-perm';
+            deletePermBtn.textContent = 'Delete Perm';
+            deletePermBtn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              deletePermanently(item.id);
+            });
+
+            overlay.appendChild(recoverBtn);
+            overlay.appendChild(deletePermBtn);
+          } else {
+            // General Tabs actions (Favourite and Delete)
+            const favBtn = document.createElement('button');
+            favBtn.className = `card-btn btn-fav ${item.favourite ? 'active' : ''}`;
+            favBtn.innerHTML = `<svg viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>`;
+            favBtn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              toggleFavourite(item.id);
+            });
+
+            const deleteBtn = document.createElement('button');
+            deleteBtn.className = 'card-btn btn-delete';
+            deleteBtn.innerHTML = `<svg viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>`;
+            deleteBtn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              moveToDeleted(item.id);
+            });
+
+            overlay.appendChild(favBtn);
+            overlay.appendChild(deleteBtn);
+          }
+
+          card.appendChild(overlay);
+          grid.appendChild(card);
+        });
+
+        dateGroup.appendChild(grid);
+        galleryScroller.appendChild(dateGroup);
+      });
+    }
+
+    // Switch empty layouts
+    function showEmptyState() {
+      emptyView.style.display = 'flex';
+      const emptyTitle = document.getElementById('empty-title');
+      const emptyDesc = document.getElementById('empty-description');
+      const emptyCta = document.getElementById('empty-cta');
+
+      if (activeTab === 'favourites') {
+        emptyTitle.textContent = 'No Favourites';
+        emptyDesc.textContent = 'Heart a portrait to save it here.';
+        emptyCta.style.display = 'none';
+      } else if (activeTab === 'deleted') {
+        emptyTitle.textContent = 'No Recently Deleted';
+        emptyDesc.textContent = 'Portraits you delete will appear here.';
+        emptyCta.style.display = 'none';
+      } else {
+        emptyTitle.textContent = 'No Portraits';
+        emptyDesc.textContent = 'Launch ASCII.CAM to capture your first portrait.';
+        emptyCta.style.display = 'inline-block';
+      }
+    }
+
+    // Toggle Favourite state
+    function toggleFavourite(id) {
+      loadData();
+      const item = galleryData.find(p => p.id === id);
+      if (item) {
+        item.favourite = !item.favourite;
+        saveData();
+        renderGallery();
+        
+        // Update lightbox UI state if active
+        if (lightbox.classList.contains('active') && filteredLightboxData[activeLightboxIndex]?.id === id) {
+          updateLightboxControls();
+        }
+      }
+    }
+
+    // Delete item (Move to Trash)
+    function moveToDeleted(id) {
+      loadData();
+      const item = galleryData.find(p => p.id === id);
+      if (item) {
+        item.deleted = true;
+        saveData();
+        renderGallery();
+        
+        // Close lightbox if the deleted item was shown
+        if (lightbox.classList.contains('active') && filteredLightboxData[activeLightboxIndex]?.id === id) {
+          closeLightbox();
+        }
+      }
+    }
+
+    // Recover item from trash
+    function recoverItem(id) {
+      loadData();
+      const item = galleryData.find(p => p.id === id);
+      if (item) {
+        item.deleted = false;
+        saveData();
+        renderGallery();
+      }
+    }
+
+    // Permanently remove item from localStorage
+    function deletePermanently(id) {
+      loadData();
+      galleryData = galleryData.filter(p => p.id !== id);
+      saveData();
+      renderGallery();
+    }
+
+    // Live Search input trigger
+    searchBar.addEventListener('input', (e) => {
+      searchQuery = e.target.value;
+      renderGallery();
+    });
+
+    // LIGHTBOX ACTIONS
+    function openLightbox(id) {
+      activeLightboxIndex = filteredLightboxData.findIndex(item => item.id === id);
+      if (activeLightboxIndex === -1) return;
+
+      const item = filteredLightboxData[activeLightboxIndex];
+      lightboxImage.src = item.src;
+      
+      updateLightboxControls();
+      lightbox.classList.add('active');
+    }
+
+    function updateLightboxControls() {
+      const item = filteredLightboxData[activeLightboxIndex];
+      if (!item) return;
+
+      lightboxImage.src = item.src;
+
+      // Update Favourite Button Status
+      if (item.favourite) {
+        lightboxFavBtn.classList.add('active');
+        lightboxFavBtn.querySelector('span').textContent = 'Favourited';
+      } else {
+        lightboxFavBtn.classList.remove('active');
+        lightboxFavBtn.querySelector('span').textContent = 'Favourite';
+      }
+
+      // Hide/Show navigation arrows if index at boundaries
+      lightboxPrevBtn.style.visibility = (activeLightboxIndex > 0) ? 'visible' : 'hidden';
+      lightboxNextBtn.style.visibility = (activeLightboxIndex < filteredLightboxData.length - 1) ? 'visible' : 'hidden';
+    }
+
+    function closeLightbox() {
+      lightbox.classList.remove('active');
+    }
+
+    // Lightbox actions routing
+    lightboxCloseBtn.addEventListener('click', closeLightbox);
+    
+    // Download current lightbox item
+    lightboxDownloadBtn.addEventListener('click', () => {
+      const item = filteredLightboxData[activeLightboxIndex];
+      if (!item) return;
+
+      const link = document.createElement('a');
+      link.download = `ascii-portrait-${item.id}.png`;
+      link.href = item.src;
+      link.click();
+    });
+
+    // Favourite current lightbox item
+    lightboxFavBtn.addEventListener('click', () => {
+      const item = filteredLightboxData[activeLightboxIndex];
+      if (item) {
+        toggleFavourite(item.id);
+      }
+    });
+
+    // Delete current lightbox item
+    lightboxDeleteBtn.addEventListener('click', () => {
+      const item = filteredLightboxData[activeLightboxIndex];
+      if (item) {
+        if (activeTab === 'deleted') {
+          deletePermanently(item.id);
+          closeLightbox();
+        } else {
+          moveToDeleted(item.id);
+        }
+      }
+    });
+
+    // Navigation triggers
+    function navigateLightbox(direction) {
+      const newIndex = activeLightboxIndex + direction;
+      if (newIndex >= 0 && newIndex < filteredLightboxData.length) {
+        activeLightboxIndex = newIndex;
+        updateLightboxControls();
+      }
+    }
+
+    lightboxPrevBtn.addEventListener('click', () => navigateLightbox(-1));
+    lightboxNextBtn.addEventListener('click', () => navigateLightbox(1));
+
+    // Keyboard handlers inside lightbox
+    document.addEventListener('keydown', (e) => {
+      if (!lightbox.classList.contains('active')) return;
+
+      if (e.key === 'Escape') {
+        closeLightbox();
+      } else if (e.key === 'ArrowLeft') {
+        navigateLightbox(-1);
+      } else if (e.key === 'ArrowRight') {
+        navigateLightbox(1);
+      }
+    });
+
+    // Click outside lightbox content box to close
+    document.getElementById('lightbox-click-outside').addEventListener('click', (e) => {
+      if (e.target === document.getElementById('lightbox-click-outside')) {
+        closeLightbox();
+      }
+    });
+
+    // Run tab initialize
+    switchTab('all');
+  </script>
+</body>
+</html>
